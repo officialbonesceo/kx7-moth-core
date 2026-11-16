@@ -32,6 +32,19 @@ let HAS_AUTHOR_TEAM = true;
 const DISCLAIMER_HTML =
   '<h2>Disclaimer</h2><p>This guide is <strong>educational only</strong>. It is <strong>not financial, investment, tax, or legal advice</strong>. Nothing here promises income or returns.</p>';
 
+/** Topic clusters — one live article per cluster is enough for SEO */
+const TOPIC_CLUSTERS: { id: string; re: RegExp }[] = [
+  { id: 'fg-youth-grant', re: /\b(fg|federal)\b.*\b(youth|support).*(grant|loan)|youth grant|50\s*k grant/i },
+  { id: 'firs-recruit', re: /\bfirs\b.*recruit|nrs recruit/i },
+  { id: 'app-testing-course-fee', re: /app testing|microtask.*course|course (access )?fee scam/i },
+  { id: 'activation-fee-remote', re: /activation fee|(whatsapp|telegram).*remote job/i },
+  { id: 'invest-app-ladder', re: /deposit ladder|withdrawal tax|fake investment app/i },
+  { id: 'emergency-5k', re: /emergency (buffer|fund)|five thousand naira emergency|5,?000 naira emergency|5k emergency/i },
+  { id: 'campus-loan-trap', re: /pay small|campus loan|daily interest.*loan/i },
+  { id: 'crypto-recovery', re: /crypto recovery|recovery agent/i },
+  { id: 'pos-school-fee', re: /pos agent.*(school fee|send to this account)/i },
+];
+
 function slugify(t: string) {
   return t
     .toLowerCase()
@@ -48,13 +61,23 @@ function stemKey(title: string) {
   return String(title || '')
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\b(how|to|the|a|an|in|and|or|for|with|without|from|your|nigeria|nigerian)\b/g, ' ')
+    .replace(
+      /\b(how|to|the|a|an|in|and|or|for|with|without|from|your|you|nigeria|nigerian|spot|verify|check|safely|official|guide|versus|vs|explained)\b/g,
+      ' '
+    )
     .replace(/\s+/g, ' ')
     .trim()
     .split(' ')
-    .filter(Boolean)
-    .slice(0, 6)
+    .filter((w) => w.length > 2)
+    .slice(0, 8)
     .join(' ');
+}
+
+function clusterId(text: string): string | null {
+  for (const c of TOPIC_CLUSTERS) {
+    if (c.re.test(text)) return c.id;
+  }
+  return null;
 }
 
 function polishContent(content: string) {
@@ -150,31 +173,49 @@ async function purgeBadFormatting() {
   console.log('[pulse-a] cleared poorly formatted / weak-title posts');
 }
 
-async function loadTitles(): Promise<Set<string>> {
-  const data = await d1(`SELECT title FROM articles LIMIT 1000`);
+async function loadTitleIndex(): Promise<{ titles: Set<string>; stems: Set<string>; clusters: Set<string> }> {
+  const data = await d1(`SELECT title, slug FROM articles WHERE status = 'published' OR status IS NULL LIMIT 2000`);
   const rows = data?.result?.[0]?.results || data?.results || [];
-  return new Set((rows || []).map((r: any) => String(r.title || '')));
+  const titles = new Set<string>();
+  const stems = new Set<string>();
+  const clusters = new Set<string>();
+  for (const r of rows || []) {
+    const t = String(r.title || '');
+    const slug = String(r.slug || '');
+    if (t) titles.add(t);
+    const sk = stemKey(t);
+    if (sk.length >= 8) stems.add(sk);
+    const c = clusterId(`${t} ${slug}`);
+    if (c) clusters.add(c);
+  }
+  return { titles, stems, clusters };
 }
 
-function titleTooClose(candidate: string, existing: Set<string>) {
+function titleTooClose(candidate: string, index: { titles: Set<string>; stems: Set<string>; clusters: Set<string> }) {
+  if (index.titles.has(candidate)) return true;
   const key = stemKey(candidate);
+  if (key.length >= 8 && index.stems.has(key)) return true;
+  const cid = clusterId(candidate);
+  if (cid && index.clusters.has(cid)) return true;
   if (key.length < 8) return false;
-  for (const t of existing) {
-    const k2 = stemKey(t);
+  for (const k2 of index.stems) {
     if (!k2) continue;
     if (key === k2) return true;
-    // shared 4+ significant tokens
     const a = new Set(key.split(' '));
     const b = k2.split(' ');
     let shared = 0;
     for (const w of b) if (a.has(w)) shared++;
+    // 3 shared significant tokens is enough for near-dup
+    if (shared >= 3 && Math.min(a.size, b.length) <= 6) return true;
     if (shared >= 4) return true;
   }
   return false;
 }
 
 async function existsTitle(title: string) {
-  const data = await d1(`SELECT id FROM articles WHERE title = ? LIMIT 1`, [title]);
+  const data = await d1(`SELECT id FROM articles WHERE title = ? AND (status = 'published' OR status IS NULL) LIMIT 1`, [
+    title,
+  ]);
   const rows = data?.result?.[0]?.results || data?.results || [];
   return Array.isArray(rows) && rows.length > 0;
 }
@@ -242,11 +283,16 @@ async function publish(draft: ArticleDraft) {
   return true;
 }
 
-async function publishOne(titles: Set<string>): Promise<boolean> {
+async function publishOne(index: { titles: Set<string>; stems: Set<string>; clusters: Set<string> }): Promise<boolean> {
   const queries = pickQueries(12);
-  // Research several topics, rank by signal, then write the best one that is not a near-duplicate
   const packs: { query: string; pack: Awaited<ReturnType<typeof researchTopic>> }[] = [];
   for (const q of queries.slice(0, 6)) {
+    // Skip research if this query already maps to a filled cluster
+    const qCluster = clusterId(q);
+    if (qCluster && index.clusters.has(qCluster)) {
+      console.log('[pulse-a] skip research — cluster already published', qCluster);
+      continue;
+    }
     try {
       console.log('[pulse-a] research', q.slice(0, 60));
       const pack = await researchTopic(q);
@@ -283,7 +329,7 @@ async function publishOne(titles: Set<string>): Promise<boolean> {
       }
 
       let title = ai.title.replace(/^#+\s*/, '').replace(/\*\*/g, '').trim();
-      if ((await existsTitle(title)) || titles.has(title) || titleTooClose(title, titles)) {
+      if ((await existsTitle(title)) || titleTooClose(title, index)) {
         console.warn('[pulse-a] skip duplicate / near-duplicate title', title.slice(0, 70));
         continue;
       }
@@ -300,7 +346,11 @@ async function publishOne(titles: Set<string>): Promise<boolean> {
         image_url: coverForTitle(title, ai.category),
       });
       if (ok) {
-        titles.add(title);
+        index.titles.add(title);
+        const sk = stemKey(title);
+        if (sk.length >= 8) index.stems.add(sk);
+        const c = clusterId(title);
+        if (c) index.clusters.add(c);
         return true;
       }
     } catch (e) {
@@ -319,10 +369,17 @@ async function main() {
   await ensureSchema();
   await purgeBadFormatting();
 
-  const titles = await loadTitles();
-  console.log('[pulse-a] existing titles', titles.size);
+  const index = await loadTitleIndex();
+  console.log(
+    '[pulse-a] existing titles',
+    index.titles.size,
+    'stems',
+    index.stems.size,
+    'clusters',
+    [...index.clusters].join(',')
+  );
 
-  const ok = await publishOne(titles);
+  const ok = await publishOne(index);
   console.log('[pulse-a] done published', ok ? 1 : 0);
   if (!ok) {
     console.error('[pulse-a] ZERO published (AI failed quality — correct behavior)');
