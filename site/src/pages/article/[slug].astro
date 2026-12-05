@@ -3,6 +3,7 @@ import Base from '../../layouts/Base.astro';
 import SocialBar from '../../components/SocialBar.astro';
 import BannerAd from '../../components/BannerAd.astro';
 import NewsletterBox from '../../components/NewsletterBox.astro';
+import ProductPicks from '../../components/ProductPicks.astro';
 import { getArticleBySlug, getRelatedArticles, bumpViews } from '../../lib/db';
 import { coverFor, svgCover } from '../../lib/images';
 import { teamFor } from '../../lib/socials';
@@ -198,6 +199,8 @@ const jsonLd = {
     </div>
   </div>
 
+  <ProductPicks category={article.category} />
+
   {chunks.map((chunk) => (
     <>
       <article class="prose prose-read">
@@ -210,6 +213,8 @@ const jsonLd = {
       )}
     </>
   ))}
+
+  <ProductPicks category={article.category} />
 
   <div class="mid-ad-wrap" aria-label="Sponsored" style="margin-top:1.25rem">
     <BannerAd size="300x250" />
