@@ -1,0 +1,103 @@
+---
+/**
+ * Contextual Amazon search picks. Tag: bones0d6-20
+ * Disclosure required by Associates programme.
+ */
+const TAG = 'bones0d6-20';
+const base = 'https://www.amazon.com/s';
+
+export type Pick = { label: string; q: string };
+
+const byCategory: Record<string, Pick[]> = {
+  money: [
+    { label: 'Budget planner notebook', q: 'budget planner notebook' },
+    { label: 'Simple calculator', q: 'basic calculator' },
+    { label: 'USB flash drive', q: 'usb flash drive 32gb' },
+  ],
+  scams: [
+    { label: 'Phone privacy screen', q: 'phone privacy screen protector' },
+    { label: 'Cable lock / USB data blocker', q: 'usb data blocker' },
+    { label: 'Notebook for password notes', q: 'password notebook' },
+  ],
+  opportunities: [
+    { label: 'Phone tripod', q: 'phone tripod' },
+    { label: 'Ring light for phone', q: 'phone ring light' },
+    { label: 'Wired earbuds', q: 'wired earbuds' },
+  ],
+  guides: [
+    { label: 'Composition notebooks', q: 'composition notebook college ruled' },
+    { label: 'Scientific calculator', q: 'scientific calculator' },
+    { label: 'Portable power bank', q: 'portable charger power bank' },
+  ],
+};
+
+const fallback: Pick[] = byCategory.guides;
+
+const { category = 'guides' } = Astro.props as { category?: string };
+const picks = byCategory[String(category).toLowerCase()] || fallback;
+
+function href(q: string) {
+  return `${base}?k=${encodeURIComponent(q)}&tag=${TAG}`;
+}
+---
+
+<aside class="product-picks" aria-label="Useful tools (affiliate)">
+  <p class="pp-kicker">Useful tools · affiliate</p>
+  <p class="pp-title">Things readers often buy for this topic</p>
+  <ul class="pp-list">
+    {
+      picks.map((p) => (
+        <li>
+          <a href={href(p.q)} target="_blank" rel="sponsored noopener noreferrer">
+            {p.label} <span aria-hidden="true">↗</span>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+  <p class="pp-disc">
+    As an Amazon Associate we may earn from qualifying purchases. Prices and availability are on Amazon. This is not financial advice.
+  </p>
+</aside>
+
+<style>
+  .product-picks {
+    margin: 1.25rem 0;
+    padding: 0.95rem 1rem;
+    border-radius: 14px;
+    border: 1px solid rgba(34, 197, 94, 0.28);
+    background: rgba(34, 197, 94, 0.08);
+  }
+  .pp-kicker {
+    margin: 0;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.85;
+  }
+  .pp-title {
+    margin: 0.2rem 0 0.55rem;
+    font-weight: 700;
+    font-size: 0.95rem;
+  }
+  .pp-list {
+    margin: 0;
+    padding-left: 1.1rem;
+    line-height: 1.55;
+  }
+  .pp-list a {
+    color: #22c55e;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .pp-list a:hover {
+    text-decoration: underline;
+  }
+  .pp-disc {
+    margin: 0.65rem 0 0;
+    font-size: 0.72rem;
+    opacity: 0.75;
+    line-height: 1.4;
+  }
+</style>
