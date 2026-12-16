@@ -13,6 +13,7 @@ export const GET: APIRoute = async ({ locals }) => {
     { path: '/tools/usd-ngn/', priority: '0.8' },
     { path: '/tools/currency/', priority: '0.8' },
     { path: '/search/', priority: '0.4' },
+    { path: '/rss.xml', priority: '0.5' },
   ];
   let articlePaths: { loc: string; lastmod?: string; priority: string }[] = [];
 
@@ -21,7 +22,6 @@ export const GET: APIRoute = async ({ locals }) => {
     if (db) {
       const res = await getArticles(db, 200);
       const rows = res.results || [];
-      // Prefer unique titles — near-duplicate guides hurt indexing
       const seen = new Set<string>();
       articlePaths = rows
         .filter((a: any) => {
@@ -73,5 +73,9 @@ ${urls
 };
 
 function escapeXml(s: string) {
-  return s.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
+  return String(s || '')
+    .replace(/&/g, '&')
+    .replace(/</g, '<')
+    .replace(/>/g, '>')
+    .replace(/"/g, '"');
 }
